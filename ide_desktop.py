@@ -3,8 +3,8 @@
 #  ide_desktop.py
 #  Uso: py ide_desktop.py
 # =============================================================
-import sys, os, io, tkinter as tk
-from tkinter import ttk, filedialog, messagebox, scrolledtext
+import sys, os, io, re, tkinter as tk
+from tkinter import ttk, filedialog, messagebox, scrolledtext, simpledialog
 from tkinter import font as tkfont
 
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8', errors='replace')
@@ -77,13 +77,6 @@ class CosteñolIDE(tk.Tk):
         tk.Button(bar, text='Guardar', command=self.guardar, **btn_cfg).pack(side='right', padx=2, pady=6)
         tk.Button(bar, text='Abrir',   command=self.abrir,   **btn_cfg).pack(side='right', padx=2, pady=6)
         tk.Button(bar, text='Nuevo',   command=self.nuevo,   **btn_cfg).pack(side='right', padx=2, pady=6)
-
-        # Modo arrebatao
-        self.arrebatao = tk.BooleanVar(value=False)
-        tk.Checkbutton(bar, text='🔥 Modo Arrebatao', variable=self.arrebatao,
-                       bg=BG2, fg=MUTED, selectcolor=BG2, activebackground=BG2,
-                       activeforeground=ACCENT, font=self.font_ui,
-                       cursor='hand2').pack(side='right', padx=8)
 
     def _build_main(self):
         paned = tk.PanedWindow(self, orient='horizontal', bg=BORDER,
@@ -267,7 +260,6 @@ class CosteñolIDE(tk.Tk):
         for tag in ('kw','string','comment','number','paren'):
             self.editor.tag_remove(tag, '1.0', 'end')
         content = self.editor.get('1.0', 'end')
-        import re
         # Comentarios
         for m in re.finditer(r'//[^\n]*', content):
             self.editor.tag_add('comment', f'1.0+{m.start()}c', f'1.0+{m.end()}c')
@@ -312,43 +304,62 @@ class CosteñolIDE(tk.Tk):
     def nuevo(self):
         self.editor.delete('1.0', 'end')
         self.archivo_actual = None
+        self.title('🌊 Costeñol IDE — Compilador del Malecón')
         self.st_file.config(text='sin_titulo.cos')
         self._on_key()
 
     def abrir(self):
         ruta = filedialog.askopenfilename(
             title='Abrir archivo Costeñol',
+            initialdir=os.path.dirname(os.path.abspath(__file__)),
             filetypes=[('Costeñol', '*.cos'), ('Todos', '*.*')])
         if ruta:
             with open(ruta, 'r', encoding='utf-8') as f:
                 self.editor.delete('1.0', 'end')
                 self.editor.insert('1.0', f.read())
             self.archivo_actual = ruta
+            self.title(f'🌊 Costeñol IDE — {os.path.basename(ruta)}')
             self.st_file.config(text=os.path.basename(ruta))
             self._on_key()
 
     def guardar(self):
         if not self.archivo_actual:
             ruta = filedialog.asksaveasfilename(
+                title='Guardar archivo Costeñol',
+                initialdir=os.path.dirname(os.path.abspath(__file__)),
                 defaultextension='.cos',
                 filetypes=[('Costeñol', '*.cos'), ('Todos', '*.*')])
             if not ruta: return
             self.archivo_actual = ruta
+        # end-1c excluye el '\n' extra que tkinter siempre agrega al final
         with open(self.archivo_actual, 'w', encoding='utf-8') as f:
-            f.write(self.editor.get('1.0', 'end'))
-        self.st_file.config(text=os.path.basename(self.archivo_actual))
+            f.write(self.editor.get('1.0', 'end-1c'))
+        nombre = os.path.basename(self.archivo_actual)
+        self.title(f'🌊 Costeñol IDE — {nombre}')
+        self.st_file.config(text=nombre)
         self.st_status.config(text='Guardado ✓', fg=GREEN)
 
     def _abrir_ejemplo(self, nombre, codigo):
         self.editor.delete('1.0', 'end')
         self.editor.insert('1.0', codigo)
+        # Resetear archivo_actual para evitar sobreescribir un archivo previo
+        self.archivo_actual = None
+        self.title('🌊 Costeñol IDE — Compilador del Malecón')
         self.st_file.config(text=nombre + '.cos')
         self._on_key()
 
     # ── COMPILAR ──────────────────────────────────────────────
+    def _input_gui(self, prompt):
+        """Handler de Captura para la GUI: usa un diálogo en vez de stdin."""
+        resultado = simpledialog.askstring(
+            '📥 Captura — Costeñol',
+            prompt.strip(),
+            parent=self)
+        # Si el usuario cancela el diálogo, devuelve cadena vacía
+        return resultado if resultado is not None else ''
+
     def compilar(self):
         codigo = self.editor.get('1.0', 'end').strip()
-        arrebatao = self.arrebatao.get()
 
         self.btn_run.config(text='⏳ Compilando...', state='disabled')
         self.update()
@@ -357,7 +368,7 @@ class CosteñolIDE(tk.Tk):
         self._limpiar_consola()
 
         try:
-            data = compilar_codigo(codigo, arrebatao)
+            data = compilar_codigo(codigo, False, input_fn=self._input_gui)
         except Exception as e:
             self._escribir('❌ Error interno: ' + str(e) + '\n', 'err')
             self.btn_run.config(text='▶  Compilar y Ejecutar', state='normal')

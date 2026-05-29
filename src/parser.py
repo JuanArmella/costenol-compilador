@@ -70,7 +70,8 @@ class ParserBacano(Parser):
     # Así podemos reportar múltiples errores, no solo el primero.
     # ----------------------------------------------------------
     def __init__(self):
-        self.errores = []  # Lista de errores sintácticos encontrados
+        self.errores = []            # Lista de errores sintácticos encontrados
+        self._posiciones_error = set()  # Evita reportar el mismo token dos veces
 
     # ==========================================================
     #  REGLA RAÍZ: programa
@@ -308,13 +309,29 @@ class ParserBacano(Parser):
         Reporta errores de sintaxis con mensaje costeño.
         """
         if t:
+            # Extraer valor legible: SLY a veces pasa el Token completo como .value
+            # en recuperaciones repetidas → mostramos solo el string del tipo
+            if isinstance(t.value, (str, int, float)):
+                val = str(t.value)
+            else:
+                # Es un objeto Token completo; usar su .type para el mensaje
+                val = getattr(t.value, 'value', str(t.type))
+
+            # Clave única por posición en el código fuente
+            # (evita que errok() genere cascadas del mismo token)
+            clave = getattr(t, 'index', None)
+            if clave is not None and clave in self._posiciones_error:
+                self.errok()
+                return
+            if clave is not None:
+                self._posiciones_error.add(clave)
+
             msg = (f"  🚨 Cule chicharrón sintáctico en la línea {t.lineno}: "
-                   f"ese token '{t.value}' no pega ahí, cuadro.")
+                   f"ese token '{val}' no pega ahí, cuadro.")
             self.errores.append(msg)
-            print(msg)
-            # Recuperación básica: avanzar al siguiente punto y coma
+            # Recuperación: avanzar al siguiente punto y coma
             self.errok()
         else:
             msg = "  🚨 Barro, cuadro... el programa terminó de forma inesperada."
-            self.errores.append(msg)
-            print(msg)
+            if msg not in self.errores:
+                self.errores.append(msg)

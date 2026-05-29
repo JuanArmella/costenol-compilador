@@ -22,52 +22,56 @@
 #  Flujo:
 #    AST validado + TablaEVainas → EjecutorCosteño → Resultados
 # =============================================================
-
+ 
 from src.ast_nodes import (
     NodoDeclaracion, NodoAsignacion, NodoCaptura, NodoMensaje,
     NodoNumeroEntero, NodoNumeroReal, NodoCadena, NodoBooleano,
     NodoIdentificador, NodoOperacion, NodoNegacion
 )
 from src.symbol_table import TablaEVainas
-
-
+ 
+ 
 class EjecutorCosteño:
     """
     El Ejecutor Costeño — Intérprete de árbol del Compilador Costeñol.
-
+ 
     Recorre el AST y ejecuta cada instrucción.
     Usa la tabla de símbolos para leer y escribir variables.
-
+ 
     Nombre costeño: porque ejecuta con sabor y sin chicharrones.
     """
-
-    def __init__(self, tabla: TablaEVainas, modo_arrebatao=False):
+ 
+    def __init__(self, tabla: TablaEVainas, modo_arrebatao=False, input_fn=None):
         """
         Args:
             tabla          (TablaEVainas): tabla de símbolos del análisis semántico
             modo_arrebatao (bool):         si True, imprime debug detallado
+            input_fn       (callable):     función para capturar input del usuario;
+                                           si es None usa el input() estándar de Python
         """
         self.tabla          = tabla
-        self.modo_arrebatao = modo_arrebatao  # Modo debug verboso costeño
+        self.modo_arrebatao = modo_arrebatao
         self.errores        = []
-
+        # Permite inyectar un handler de input personalizado (ej: diálogo GUI)
+        self.input_fn       = input_fn if input_fn is not None else input
+ 
     # ----------------------------------------------------------
     #  MÉTODO PRINCIPAL: ejecutar
     # ----------------------------------------------------------
     def ejecutar(self, nodos):
         """
         Ejecuta una lista de nodos AST secuencialmente.
-
+ 
         Args:
             nodos (list): lista de nodos del programa
-
+ 
         Returns:
             bool: True si terminó sin errores
         """
         for nodo in nodos:
             self._ejecutar_nodo(nodo)
         return len(self.errores) == 0
-
+ 
     # ----------------------------------------------------------
     #  DISPATCHER: _ejecutar_nodo
     # ----------------------------------------------------------
@@ -77,7 +81,7 @@ class EjecutorCosteño:
         """
         if nodo is None:
             return None
-
+ 
         if isinstance(nodo, NodoDeclaracion):
             return self._exec_declaracion(nodo)
         elif isinstance(nodo, NodoAsignacion):
@@ -101,7 +105,7 @@ class EjecutorCosteño:
         elif isinstance(nodo, NodoBooleano):
             return nodo.valor
         return None
-
+ 
     # ----------------------------------------------------------
     #  EJECUTAR DECLARACIÓN
     # ----------------------------------------------------------
@@ -113,7 +117,7 @@ class EjecutorCosteño:
         if self.modo_arrebatao:
             print(f"  🔍 [Arrebatao] Declarando '{nodo.nombre}' "
                   f"como {nodo.tipo} — chévere.")
-
+ 
     # ----------------------------------------------------------
     #  EJECUTAR ASIGNACIÓN
     # ----------------------------------------------------------
@@ -124,15 +128,15 @@ class EjecutorCosteño:
         """
         valor = self._ejecutar_nodo(nodo.expresion)
         tipo  = self.tabla.obtener_tipo(nodo.nombre)
-
+ 
         # Conversión de tipo si es necesaria
         valor = self._convertir(valor, tipo)
-
+ 
         self.tabla.asignar(nodo.nombre, valor)
-
+ 
         if self.modo_arrebatao:
             print(f"  🔍 [Arrebatao] Asignando {nodo.nombre} = {valor} ({tipo})")
-
+ 
     # ----------------------------------------------------------
     #  EJECUTAR CAPTURA
     # ----------------------------------------------------------
@@ -143,10 +147,10 @@ class EjecutorCosteño:
         """
         tipo = nodo.tipo
         prompt = f"  📥 Ingresa un valor {tipo} para '{nodo.variable}': "
-
+ 
         try:
-            entrada = input(prompt)
-
+            entrada = self.input_fn(prompt)
+ 
             # Convertir según el tipo esperado
             if tipo == 'Entero':
                 valor = int(entrada)
@@ -156,18 +160,23 @@ class EjecutorCosteño:
                 valor = entrada.lower() in ('verdadero', 'true', '1', 'si', 'sí')
             else:  # Texto
                 valor = entrada
-
+ 
             self.tabla.asignar(nodo.variable, valor)
-
+ 
             if self.modo_arrebatao:
                 print(f"  🔍 [Arrebatao] Capturado '{nodo.variable}' = {valor}")
-
-        except ValueError:
+ 
+        except (ValueError, TypeError):
             msg = (f"  🚨 Barro en captura de '{nodo.variable}': "
                    f"eso no es un {tipo}, cuadro.")
             self.errores.append(msg)
             print(msg)
-
+        except EOFError:
+            msg = (f"  🚨 Captura cancelada para '{nodo.variable}'. "
+                   f"Se asigna valor vacío.")
+            self.errores.append(msg)
+            print(msg)
+ 
     # ----------------------------------------------------------
     #  EJECUTAR MENSAJE (salida)
     # ----------------------------------------------------------
@@ -180,7 +189,7 @@ class EjecutorCosteño:
         if isinstance(valor, bool):
             valor = "verdadero" if valor else "falso"
         print(f"  💬 {valor}")
-
+ 
     # ----------------------------------------------------------
     #  EVALUAR OPERACIÓN BINARIA
     # ----------------------------------------------------------
@@ -191,7 +200,7 @@ class EjecutorCosteño:
         """
         izq = self._ejecutar_nodo(nodo.izquierda)
         der = self._ejecutar_nodo(nodo.derecha)
-
+ 
         try:
             op = nodo.operador
             if op == '+':
@@ -233,7 +242,7 @@ class EjecutorCosteño:
             self.errores.append(msg)
             print(msg)
             return None
-
+ 
     # ----------------------------------------------------------
     #  EVALUAR NEGACIÓN UNARIA
     # ----------------------------------------------------------
@@ -246,7 +255,7 @@ class EjecutorCosteño:
             return -val
         elif nodo.operador == '!':
             return not val
-
+ 
     # ----------------------------------------------------------
     #  EVALUAR IDENTIFICADOR (leer variable)
     # ----------------------------------------------------------
@@ -260,7 +269,7 @@ class EjecutorCosteño:
             if self.modo_arrebatao:
                 print(f"  ⚠️  [Arrebatao] '{nodo.nombre}' no tiene valor aún.")
         return valor
-
+ 
     # ----------------------------------------------------------
     #  CONVERSIÓN DE TIPOS
     # ----------------------------------------------------------
